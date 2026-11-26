@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#1a1a2e">
+    <title>Subway Surf Mobile</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        html, body {
+            width: 100%; height: 100%;
+            overflow: hidden;
+            font-family: -apple-system, 'Segoe UI', Arial, sans-serif;
+            background: #111;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #game-container { position: fixed; inset: 0; }
+        #ui {
+            position: absolute;
+            top: calc(env(safe-area-inset-top, 0px) + 12px);
+            left: 12px; right: 12px;
+            display: flex;
+            justify-content: space-between;
+            color: white;
+            font-size: 16px;
+            font-weight: bold;
+            z-index: 100;
+            pointer-events: none;
+        }
+        #ui .stat {
+            background: rgba(0,0,0,0.55);
+            padding: 8px 14px;
+            border-radius: 30px;
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255,255,255,0.15);
+        }
+        #score-stat { color: #66ddff; }
+        #coins-stat { color: #ffdd44; }
+
+        #game-over {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 32px;
+            font-weight: bold;
+            background: rgba(0,0,0,0.85);
+            padding: 30px 40px;
+            border-radius: 20px;
+            display: none;
+            text-align: center;
+            z-index: 200;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 2px solid #ffaa00;
+            box-shadow: 0 0 40px rgba(255,170,0,0.3);
+            width: 85%; max-width: 340px;
+        }
+        #game-over .final { color: #ffdd44; font-size: 20px; margin: 15px 0; }
+        #restart-btn {
+            margin-top: 20px;
+            background: linear-gradient(135deg, #ff8800, #ff5500);
+            color: white;
+            border: none;
+            padding: 16px 40px;
+            font-size: 20px;
+            font-weight: bold;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(255,100,0,0.5);
+            width: 100%;
+            touch-action: manipulation;
+        }
+        #restart-btn:active { transform: scale(0.96); }
+
+        /* Botões de controle na tela */
+        #touch-controls {
+            position: absolute;
+            bottom: calc(env(safe-area-inset-bottom, 0px) + 15px);
+            left: 0; right: 0;
+            display: flex;
+            justify-content: space-around;
+            padding: 0 20px;
+            z-index: 150;
+            pointer-events: none;
+        }
+        .ctrl-btn {
+            width: 64px; height: 64px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.12);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 2px solid rgba(255,255,255,0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 28px;
+            pointer-events: auto;
+            touch-action: none;
+            transition: all 0.1s;
+        }
+        .ctrl-btn:active, .ctrl-btn.pressed {
+            background: rgba(255,170,0,0.6);
+            transform: scale(0.9);
+            border-color: #ffaa00;
+        }
+        /* Reorganiza botões: esquerda | pular/rolar | direita */
+        #btn-left { position: absolute; left: 20px; }
+        #btn-right { position: absolute; right: 20px; }
+        #btn-jump {
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%);
+            bottom: 0;
+        }
+        #btn-slide {
+            position: absolute;
+            right: 20px;
+            bottom: 80px;
+        }
+
+        #swipe-hint {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            color: rgba(255,255,255,0.8);
+            font-size: 15px;
+            text-align: center;
+            background: rgba(0,0,0,0.6);
+            padding: 16px 24px;
+            border-radius: 16px;
+            z-index: 90;
+            pointer-events: none;
+            animation: fadeOut 3s forwards;
+            animation-delay: 2s;
+            line-height: 1.6;
+        }
+        @keyframes fadeOut { to { opacity: 0; } }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="ui">
+            <div class="stat" id="score-stat">🏆 0</div>
+            <div class="stat" id="coins-stat">🪙 0</div>
+        </div>
+
+        <div id="swipe-hint">
+            👆 Deslize para os lados<br>
+            ☝️ Para cima: pular<br>
+            👇 Para baixo: rolar
+        </div>
+
+        <div id="game-over">
+            GAME OVER
+            <div class="final">Pontos: <span id="final-score">0</span></div>
+            <div class="final">Moedas: <span id="final-coins">0</span></div>
+            <button id="restart-btn">JOGAR NOVAMENTE</button>
+        </div>
+
+        <div id="touch-controls">
+            <div class="ctrl-btn" id="btn-left">◀</div>
+            <div class="ctrl-btn" id="btn-jump">▲</div>
+            <div class="ctrl-btn" id="btn-right">▶</div>
+            <div class="ctrl-btn" id="btn-slide">▼</div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        const container = document.getElementById('game-container');
+        const scoreEl = document.getElementById('score-stat');
+        const coinsEl = document.getElementById('coins-stat');
+        const gameOverEl = document.getElementById('game-over');
+        const finalScoreEl = document.getElementById('final-score');
+        const finalCoinsEl = document.getElementById('final-coins');
+        const restartBtn = document.getElementById('restart-btn');
+        const swipeHint = document.getElementById('swipe-hint');
+
+        let score = 0, coins = 0, gameActive = true;
+        let speed = 0.25, baseSpeed = 0.25, maxSpeed = 0.8;
+        let playerLane = 0;
+        let playerY = 1.0;
+        let isJumping = false, jumpVelocity = 0;
+        let isSliding = false, slideTimer = 0;
+        let targetLane = 0;
+
+        // ===== THREE.JS =====
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1a1a2e);
+        scene.fog = new THREE.Fog(0x1a1a2e, 12, 42);
+
+        // Ajusta câmera para mobile (FOV maior, aspecto retrato)
+        const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+        const camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.1, 200);
+        camera.position.set(0, 4.5, 8);
+        camera.lookAt(0, 2, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        // ===== LUZES =====
+        scene.add(new THREE.AmbientLight(0x505070));
+
+        const dirLight = new THREE.DirectionalLight(0xffeedd, 1);
+        dirLight.position.set(5, 10, 7);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 512;
+        dirLight.shadow.mapSize.height = 512;
+        const d = 12;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        dirLight.shadow.camera.near = 1;
+        dirLight.shadow.camera.far = 25;
+        scene.add(dirLight);
+
+        const fillLight = new THREE.PointLight(0x4466ff, 0.6);
+        fillLight.position.set(-5, 5, 10);
+        scene.add(fillLight);
+
+        // ===== PISTA =====
+        const trackMat = new THREE.MeshStandardMaterial({ color: 0x333344, roughness: 0.8 });
+        const track = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.2, 100), trackMat);
+        track.position.set(0, -0.1, -30);
+        track.receiveShadow = true;
+        scene.add(track);
+
+        const railMat = new THREE.MeshStandardMaterial({ color: 0xcccccc, emissive: 0x222233 });
+        for (let side = -1; side <= 1; side += 2) {
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 100), railMat);
+            rail.position.set(side * 2.1, 0.1, -30);
+            rail.receiveShadow = true;
+            scene.add(rail);
+        }
+
+        const groundMat = new THREE.MeshStandardMaterial({ color: 0x1a2a1a, roughness: 1 });
+        const ground = new THREE.Mesh(new THREE.BoxGeometry(60, 0.1, 100), groundMat);
+        ground.position.set(0, -0.25, -30);
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // ===== JOGADOR =====
+        const playerGroup = new THREE.Group();
+
+        const body = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.5, 0.5, 1.2, 8),
+            new THREE.MeshStandardMaterial({ color: 0x3a6ea5, roughness: 0.3 })
+        );
+        body.castShadow = true;
+        body.position.y = 0.6;
+        playerGroup.add(body);
+
+        const head = new THREE.Mesh(
+            new THREE.SphereGeometry(0.35, 16, 16),
+            new THREE.MeshStandardMaterial({ color: 0xffccaa })
+        );
+        head.castShadow = true;
+        head.position.y = 1.5;
+        playerGroup.add(head);
+
+        // Olhos
+        const eyeMat = new THREE.MeshStandardMaterial({ color: 0x000000 });
+        for (let s = -1; s <= 1; s += 2) {
+            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), eyeMat);
+            eye.position.set(s * 0.15, 1.6, 0.3);
+            playerGroup.add(eye);
+        }
+
+        // Boné
+        const capMat = new THREE.MeshStandardMaterial({ color: 0xff5500, emissive: 0x331100 });
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.15, 8), capMat);
+        cap.position.y = 1.85;
+        cap.castShadow = true;
+        playerGroup.add(cap);
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 0.3), capMat);
+        visor.position.set(0, 1.8, 0.35);
+        playerGroup.add(visor);
+
+        // Mochila
+        const bag = new THREE.Mesh(
+            new THREE.BoxGeometry(0.5, 0.6, 0.3),
+            new THREE.MeshStandardMaterial({ color: 0xcc3333 })
+        );
+        bag.position.set(0, 0.8, -0.6);
+        bag.castShadow = true;
+        playerGroup.add(bag);
+
+        // Braços
+        const armMat = new THREE.MeshStandardMaterial({ color: 0xffccaa });
+        const armGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.7, 6);
+        for (let s = -1; s <= 1; s += 2) {
+            const arm = new THREE.Mesh(armGeo, armMat);
+            arm.position.set(s * 0.65, 1.0, 0);
+            arm.rotation.z = -s * 0.3;
+            arm.castShadow = true;
+            playerGroup.add(arm);
+        }
+
+        // Pernas
+        const legMat = new THREE.MeshStandardMaterial({ color: 0x2255aa });
+        const legGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.7, 6);
+        for (let s = -1; s <= 1; s += 2) {
+            const leg = new THREE.Mesh(legGeo, legMat);
+            leg.position.set(s * 0.2, 0, 0);
+            leg.castShadow = true;
+            playerGroup.add(leg);
+        }
+
+        playerGroup.position.set(0, 1.0, 0);
+        scene.add(playerGroup);
+
+        // ===== OBSTÁCULOS / MOEDAS =====
+        const obstacles = [];
+        const coinObjects = [];
+
+        const barrierMat = new THREE.MeshStandardMaterial({ color: 0xffaa00, emissive: 0x553300 });
+        const coneMat = new THREE.MeshStandardMaterial({ color: 0xff4400, emissive: 0x331100 });
+        const highMat = new THREE.MeshStandardMaterial({ color: 0xaa3333, emissive: 0x331111 });
+
+        function createBarrier(lane, z) {
+            const g = new THREE.Group();
+            const base = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.25, 0.25), barrierMat);
+            base.position.y = 0.125;
+            base.castShadow = true;
+            g.add(base);
+            for (let i = -1; i <= 1; i += 2) {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.8, 0.15), barrierMat);
+                post.position.set(i * 0.35, 0.4, 0);
+                post.castShadow = true;
+                g.add(post);
+            }
+            g.position.set(lane * 1.5, 0, z);
+            scene.add(g);
+            obstacles.push({ mesh: g, lane, z, type: 'barrier' });
+        }
+
+        function createCone(lane, z) {
+            const g = new THREE.Group();
+            const cone = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.7, 8), coneMat);
+            cone.position.y = 0.35;
+            cone.castShadow = true;
+            g.add(cone);
+            g.position.set(lane * 1.5, 0, z);
+            scene.add(g);
+            obstacles.push({ mesh: g, lane, z, type: 'cone' });
+        }
+
+        function createHigh(lane, z) {
+            const g = new THREE.Group();
+            const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 0.5), highMat);
+            box.position.y = 0.6;
+            box.castShadow = true;
+            g.add(box);
+            g.position.set(lane * 1.5, 0, z);
+            scene.add(g);
+            obstacles.push({ mesh: g, lane, z, type: 'high' });
+        }
+
+        function createCoin(lane, z) {
+            const coin = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.25, 0.25, 0.08, 16),
+                new THREE.MeshStandardMaterial({ color: 0xffdd44, emissive: 0x553300, metalness: 0.8, roughness: 0.3 })
+            );
+            coin.rotation.x = Math.PI / 2;
+            coin.position.set(lane * 1.5, 0.8, z);
+            coin.castShadow = true;
+            scene.add(coin);
+            coinObjects.push({ mesh: coin, lane, z, collected: false });
+        }
+
+        // ===== GERADOR =====
+        let lastSpawnZ = -10;
+        let spawnTimer = 0;
+        const spawnInterval = 18;
+
+        function generateChunk() {
+            const endZ = lastSpawnZ - 20;
+            const pattern = Math.floor(Math.random() * 5);
+
+            if (pattern === 0) {
+                createBarrier(0, endZ + 5);
+                createCoin(-1, endZ + 8);
+                createCoin(1, endZ + 8);
+            } else if (pattern === 1) {
+                createCone(-1, endZ + 5);
+                createCone(1, endZ + 5);
+                createCoin(0, endZ + 8);
+            } else if (pattern === 2) {
+                createHigh(0, endZ + 6);
+                createCoin(-1, endZ + 9);
+                createCoin(1, endZ + 9);
+            } else if (pattern === 3) {
+                for (let i = 0; i < 4; i++) createCoin(0, endZ + 4 + i * 2);
+                if (Math.random() > 0.5) createBarrier(-1, endZ + 6);
+                else createBarrier(1, endZ + 6);
+            } else {
+                createCone(0, endZ + 5);
+                createCoin(-1, endZ + 8);
+                createCoin(1, endZ + 8);
+                if (Math.random() > 0.5) createBarrier(-1, endZ + 12);
+                else createHigh(1, endZ + 12);
+            }
+            lastSpawnZ = endZ - 5;
+        }
+
+        // ===== CONTROLES: SWIPE + BOTÕES =====
+        function moveLeft() {
+            if (!gameActive) return;
+            if (targetLane > -1) targetLane -= 1;
+        }
+        function moveRight() {
+            if (!gameActive) return;
+            if (targetLane < 1) targetLane += 1;
+        }
+        function doJump() {
+            if (!gameActive || isJumping || isSliding) return;
+            isJumping = true;
+            jumpVelocity = 0.28;
+        }
+        function doSlide() {
+            if (!gameActive || isJumping || isSliding) return;
+            isSliding = true;
+            slideTimer = 30;
+        }
+
+        // --- Botões de toque ---
+        const btnLeft = document.getElementById('btn-left');
+        const btnRight = document.getElementById('btn-right');
+        const btnJump = document.getElementById('btn-jump');
+        const btnSlide = document.getElementById('btn-slide');
+
+        function bindButton(btn, action) {
+            btn.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                btn.classList.add('pressed');
+                action();
+            }, { passive: false });
+            btn.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                btn.classList.remove('pressed');
+            }, { passive: false });
+            // Fallback para mouse
+            btn.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                btn.classList.add('pressed');
+                action();
+            });
+            btn.addEventListener('mouseup', () => btn.classList.remove('pressed'));
+            btn.addEventListener('mouseleave', () => btn.classList.remove('pressed'));
+        }
+
+        bindButton(btnLeft, moveLeft);
+        bindButton(btnRight, moveRight);
+        bindButton(btnJump, doJump);
+        bindButton(btnSlide, doSlide);
+
+        // --- Swipe no canvas ---
+        let touchStartX = 0, touchStartY = 0, touchStartTime = 0;
+        const SWIPE_MIN = 30;
+        const SWIPE_TIME = 500;
+
+        renderer.domElement.addEventListener('touchstart', (e) => {
+            const t = e.changedTouches[0];
+            touchStartX = t.clientX;
+            touchStartY = t.clientY;
+            touchStartTime = Date.now();
+        }, { passive: true });
+
+        renderer.domElement.addEventListener('touchend', (e) => {
+            const t = e.changedTouches[0];
+            const dx = t.clientX - touchStartX;
+            const dy = t.clientY - touchStartY;
+            const dt = Date.now() - touchStartTime;
+            if (dt > SWIPE_TIME) return;
+
+            if (Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) return;
+
+            if (Math.abs(dx) > Math.abs(dy)) {
+                if (dx > 0) moveRight();
+                else moveLeft();
+            } else {
+                if (dy < 0) doJump();
+                else doSlide();
+            }
+        }, { passive: true });
+
+        // Teclado (para teste no desktop)
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') moveLeft();
+            else if (e.code === 'ArrowRight' || e.code === 'KeyD') moveRight();
+            else if (e.code === 'ArrowUp' || e.code === 'KeyW') doJump();
+            else if (e.code === 'ArrowDown' || e.code === 'KeyS') doSlide();
+        });
+
+        // ===== RESET =====
+        function resetGame() {
+            obstacles.forEach(o => scene.remove(o.mesh));
+            obstacles.length = 0;
+            coinObjects.forEach(c => scene.remove(c.mesh));
+            coinObjects.length = 0;
+
+            score = 0; coins = 0;
+            speed = baseSpeed;
+            playerLane = 0; targetLane = 0;
+            playerY = 1.0;
+            isJumping = false; jumpVelocity = 0;
+            isSliding = false; slideTimer = 0;
+            lastSpawnZ = -10;
+            spawnTimer = 0;
+            gameActive = true;
+
+            playerGroup.position.set(0, 1.0, 0);
+            playerGroup.scale.y = 1;
+            playerGroup.rotation.x = 0;
+
+            scoreEl.textContent = '🏆 0';
+            coinsEl.textContent = '🪙 0';
+            gameOverEl.style.display = 'none';
+            swipeHint.style.display = 'block';
+
+            for (let i = 0; i < 3; i++) generateChunk();
+        }
+
+        restartBtn.addEventListener('click', resetGame);
+        restartBtn.addEventListener('touchstart', (e) => { e.preventDefault(); resetGame(); }, { passive: false });
+
+        // ===== COLISÃO =====
+        function checkCollisions() {
+            const laneInt = Math.round(playerLane);
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const obs = obstacles[i];
+                if (Math.abs(obs.z) > 2) continue;
+                if (obs.lane !== laneInt) continue;
+
+                let collision = false;
+                if (obs.type === 'barrier' || obs.type === 'cone') {
+                    if (!isJumping || playerY < 1.5) collision = true;
+                } else if (obs.type === 'high') {
+                    if (!(isJumping && playerY > 2.0) && !isSliding) collision = true;
+                }
+
+                if (collision) {
+                    gameActive = false;
+                    finalScoreEl.textContent = Math.floor(score);
+                    finalCoinsEl.textContent = coins;
+                    gameOverEl.style.display = 'block';
+                    swipeHint.style.display = 'none';
+                    return;
+                }
+            }
+
+            for (let i = coinObjects.length - 1; i >= 0; i--) {
+                const c = coinObjects[i];
+                if (c.collected) continue;
+                if (Math.abs(c.z) > 1.5) continue;
+                if (c.lane !== laneInt) continue;
+                c.collected = true;
+                scene.remove(c.mesh);
+                coinObjects.splice(i, 1);
+                coins++;
+                coinsEl.textContent = '🪙 ' + coins;
+            }
+        }
+
+        // ===== UPDATE =====
+        function updateGame() {
+            if (!gameActive) return;
+
+            speed = Math.min(maxSpeed, baseSpeed + score * 0.0001);
+            score += speed * 10;
+            scoreEl.textContent = '🏆 ' + Math.floor(score);
+
+            // Movimento suave entre pistas
+            playerLane += (targetLane - playerLane) * 0.25;
+            if (Math.abs(targetLane - playerLane) < 0.01) playerLane = targetLane;
+
+            // Pulo
+            if (isJumping) {
+                playerY += jumpVelocity;
+                jumpVelocity -= 0.028;
+                if (playerY <= 1.0) {
+                    playerY = 1.0;
+                    isJumping = false;
+                    jumpVelocity = 0;
+                }
+            }
+
+            // Rolagem
+            if (isSliding) {
+                slideTimer--;
+                playerGroup.scale.y = 0.5;
+                playerGroup.rotation.x = 0.5;
+                playerGroup.position.y = 0.5;
+                if (slideTimer <= 0) {
+                    isSliding = false;
+                    playerGroup.scale.y = 1;
+                    playerGroup.rotation.x = 0;
+                    playerGroup.position.y = playerY;
+                }
+            } else {
+                playerGroup.position.y = playerY;
+                playerGroup.scale.y = 1;
+                playerGroup.rotation.x = 0;
+            }
+
+            playerGroup.position.x = playerLane * 1.5;
+
+            // Move mundo
+            const moveAmount = speed * 1.5;
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const obs = obstacles[i];
+                obs.z += moveAmount;
+                obs.mesh.position.z = obs.z;
+                if (obs.z > 10) {
+                    scene.remove(obs.mesh);
+                    obstacles.splice(i, 1);
+                }
+            }
+
+            for (let i = coinObjects.length - 1; i >= 0; i--) {
+                const c = coinObjects[i];
+                c.z += moveAmount;
+                c.mesh.position.z = c.z;
+                c.mesh.rotation.z += 0.08;
+                if (c.z > 10) {
+                    scene.remove(c.mesh);
+                    coinObjects.splice(i, 1);
+                }
+            }
+
+            spawnTimer++;
+            if (spawnTimer >= spawnInterval) {
+                spawnTimer = 0;
+                generateChunk();
+            }
+
+            checkCollisions();
+
+            // Corrida: balanço
+            const t = Date.now() * 0.01;
+            playerGroup.rotation.z = Math.sin(t) * 0.04;
+
+            // Câmera segue o jogador
+            camera.position.x += (playerLane * 0.8 - camera.position.x) * 0.08;
+            camera.lookAt(playerLane * 0.8, 2, 0);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            updateGame();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Previne scroll/zoom com gestos
+        document.addEventListener('gesturestart', e => e.preventDefault());
+        document.addEventListener('dblclick', e => e.preventDefault());
+
+        resetGame();
+        animate();
+    </script>
+</body>
+</html>
